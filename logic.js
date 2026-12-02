@@ -55,3 +55,15 @@ export function cleanPhone(s) {
   if (d.length === 11 && d[0] === "1") d = d.slice(1);
   return d.length === 10 ? d : null;
 }
+
+/** Every open pickup time tonight, `stepMin` apart, skipping past and booked/blocked times. */
+export function openTimes(settings, slots, now = Date.now(), stepMin = 5) {
+  if (!settings || !settings.open) return [];
+  const step = stepMin * 60 * 1000;
+  const first = Math.max(settings.startMs, Math.ceil(now / step) * step);
+  const out = [];
+  for (let t = first; t + BLOCK_MS <= settings.endMs; t += step) {
+    if (!conflictFor(t, slots)) out.push(t);
+  }
+  return out;
+}
