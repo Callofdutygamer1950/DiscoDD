@@ -6,7 +6,7 @@ import {
 
 import { firebaseConfig, DRIVER_NAME } from "./config.js";
 import { PLACES, PRICE_CENTS, SQUEEZE_OVER, MAX_PEOPLE, MAP_CENTER } from "./places.js";
-import { timeToNightMs, takenRanges, checkTime, fmtTime, money, cleanPhone, BLOCK_MS } from "./logic.js";
+import { openTimes, checkTime, fmtTime, money, cleanPhone, BLOCK_MS } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
 const show = (el, on = true) => el.classList.toggle("hidden", !on);
@@ -45,7 +45,7 @@ function bookingPage() {
     if (slotsUnsub) slotsUnsub();
     slotsUnsub = onSnapshot(
       query(collection(db, "slots"), where("startMs", ">=", settings.startMs)),
-      (s) => { slots = s.docs.map((d) => d.data()); renderTaken(); checkTimeField(); },
+      (s) => { slots = s.docs.map((d) => d.data()); renderTimes(); },
     );
     pickup.resize(); dropoff.resize();
   }, () => {
@@ -65,29 +65,64 @@ function bookingPage() {
   $("plus").onclick = () => { people = Math.min(MAX_PEOPLE, people + 1); renderPeople(); };
   renderPeople();
 
-  // Time
-  function pickedMs() {
-    const v = $("time").value;
-    return v && settings ? timeToNightMs(v, settings.startMs) : null;
-  }
+  // Time: a grid of open pickup times, grouped by hour.
+  let picked = null; // epoch ms of the chosen time
+  function pickedMs() { return picked; }
   function checkTimeField() {
-    const ms = pickedMs();
-    const err = ms == null ? null : checkTime(ms, settings, slots);
-    $("timeMsg").textContent = err || "";
-    show($("timeMsg"), !!err);
-    return ms == null ? "Pick a pickup time." : err;
+    if (picked == null) return "Pick a pickup time.";
+    const err = checkTime(picked, settings, slots);
+    if (err) { picked = null; return "That time was just taken. Pick another one."; }
+    return null;
   }
-  function renderTaken() {
-    const ranges = takenRanges(slots).filter((r) => r.to > Date.now());
-    $("taken").innerHTML = "";
-    for (const r of ranges) {
-      const li = document.createElement("li");
-      li.textContent = `${fmtTime(r.from)} – ${fmtTime(r.to)}`;
-      $("taken").appendChild(li);
+  function renderTimes() {
+    const grid = $("timeGrid");
+    const times = openTimes(settings, slots);
+    // If someone else just booked the time this rider picked, let them know.
+    if (picked != null && !times.includes(picked)) {
+      picked = null;
+      $("timeMsg").textContent = "Sorry – the time you picked was just booked. Pick another one.";
+      show($("timeMsg"));
     }
-    show($("takenBox"), ranges.length > 0);
+    grid.innerHTML = "";
+    if (times.length === 0) {
+      grid.innerHTML = `<p class="none">No open times left tonight.</p>`;
+      return;
+    }
+    let box = null, lastHour = null;
+    for (const t of times) {
+      const hour = new Date(t).getHours();
+      if (hour !== lastHour) {
+        const h = document.createElement("div");
+        h.className = "hour";
+        h.textContent = new Date(t).toLocaleTimeString("en-US", { hour: "numeric" });
+        box = document.createElement("div");
+        box.className = "times";
+        grid.append(h, box);
+        lastHour = hour;
+      }
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = fmtTime(t).replace(/ (AM|PM)$/, "");
+      b.setAttribute("aria-label", fmtTime(t));
+      if (t === picked) b.classList.add("picked");
+      b.onclick = () => { picked = t; show($("timeMsg"), false); renderTimes(); };
+      box.appendChild(b);
+    }
   }
-  $("time").addEventListener("input", checkTimeField);
+  // Drop times that have passed while the page is open.
+  setInterval(renderTimes, 60 * 1000);
+
+  // Phone: format as (724) 555-1234 while typing, max 10 digits.
+  const phoneEl = $("phone");
+  phoneEl.placeholder = "(724) 555-1234";
+  phoneEl.addEventListener("input", () => {
+    // US area codes never start with 1, so a leading 1 is the country code – drop it.
+    const d = phoneEl.value.replace(/\D/g, "").replace(/^1/, "").slice(0, 10);
+    phoneEl.value =
+      d.length > 6 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` :
+      d.length > 3 ? `(${d.slice(0, 3)}) ${d.slice(3)}` :
+      d.length > 0 ? `(${d}` : "";
+  });
 
   // Submit
   $("form").addEventListener("submit", async (e) => {
@@ -264,7 +299,7 @@ function statusPage(id) {
     const lines = [
       `<b>${escapeHtml(saved.name)}</b> · ${saved.people} ${saved.people === 1 ? "person" : "people"}`,
       `${escapeHtml(saved.pickup)} → ${escapeHtml(saved.dropoff)}`,
-      `Total ${money(saved.people * PRICE_CENTS)} on Venmo`,
+      `Total: ${money(saved.people * PRICE_CENTS)}`,
     ];
     box.innerHTML = lines.map((l) => `<div>${l}</div>`).join("");
     show(box);
@@ -282,7 +317,7 @@ function statusPage(id) {
     if (s.status === "accepted") {
       big.textContent = "Confirmed ✅";
       big.style.color = "var(--ok)";
-      $("statusText").textContent = `${DRIVER_NAME} will pick you up at ${t}. Have ${money(s.people * PRICE_CENTS)} ready on Venmo.`;
+      $("statusText").textContent = `${DRIVER_NAME} will pick you up at ${t}.`;
     } else if (s.status === "declined") {
       big.textContent = "Can't make it ❌";
       big.style.color = "var(--bad)";

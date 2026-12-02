@@ -50,7 +50,15 @@
       color: white; font-size: 18px; font-weight: 700; cursor: pointer;
     }
     .submit:disabled { opacity: .5; cursor: default; }
-    ul.taken { margin: 4px 0 0; padding-left: 20px; color: var(--dim); }
+    .hour { color: var(--dim); font-size: 14px; font-weight: 600; margin: 12px 0 6px; }
+    .hour:first-child { margin-top: 0; }
+    .times { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .times button {
+      padding: 10px 0; border-radius: 10px; border: 1px solid var(--line);
+      background: #0d0f12; color: var(--text); font-size: 15px; cursor: pointer;
+    }
+    .times button.picked { background: var(--accent); border-color: var(--accent); font-weight: 700; }
+    .none { color: var(--dim); }
     .status-big { font-size: 30px; font-weight: 800; margin: 8px 0; }
     .hidden { display: none !important; }
     a { color: var(--accent); }
@@ -88,10 +96,10 @@
     </div>
 
     <div class="card">
-      <label for="time">Pickup time <span class="hint" id="hours"></span></label>
-      <input id="time" type="time" step="60" required>
+      <label>Pickup time <span class="hint" id="hours"></span></label>
+      <p class="hint" style="margin:0 0 10px">Only open times are shown. Each ride takes about 15 minutes.</p>
       <div class="msg bad hidden" id="timeMsg"></div>
-      <div id="takenBox" class="hint hidden">Already booked:<ul class="taken" id="taken"></ul></div>
+      <div id="timeGrid"></div>
     </div>
 
     <div class="card" id="pickupCard">
@@ -103,7 +111,7 @@
 
     <div class="card">
       <div class="total"><span>Total</span><span id="total">$4.00</span></div>
-      <p class="hint" style="margin:6px 0 0">Paid on Venmo during the ride.</p>
+      <p class="hint" style="margin:6px 0 0">Cash or Venmo when you get in the car.</p>
     </div>
 
     <div class="msg bad hidden" id="formMsg"></div>
