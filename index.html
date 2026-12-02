@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Book a DD ride</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root {
+      --bg: #111316; --card: #1c1f24; --line: #2c3038; --text: #f2f3f5; --dim: #a3a9b3;
+      --accent: #3d8bfd; --ok: #2fb36c; --warn: #f0a530; --bad: #e5534b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    main { max-width: 520px; margin: 0 auto; padding: 20px 16px 48px; }
+    h1 { font-size: 26px; margin: 4px 0 2px; }
+    .sub { color: var(--dim); margin: 0 0 18px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    label { display: block; font-weight: 600; margin: 0 0 6px; }
+    .hint { color: var(--dim); font-size: 14px; font-weight: 400; }
+    input, select, button { font: inherit; }
+    input, select {
+      width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+      background: #0d0f12; color: var(--text); margin-bottom: 12px;
+    }
+    input:focus, select:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .row { display: flex; gap: 10px; align-items: center; }
+    .stepper button {
+      width: 52px; height: 48px; border-radius: 10px; border: 1px solid var(--line);
+      background: #262a31; color: var(--text); font-size: 24px; cursor: pointer;
+    }
+    .stepper output { flex: 1; text-align: center; font-size: 30px; font-weight: 700; }
+    .map { height: 240px; border-radius: 10px; margin-bottom: 8px; display: none; }
+    .map.show { display: block; }
+    .small-btn {
+      background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px;
+      padding: 6px 10px; font-size: 14px; cursor: pointer; margin-bottom: 12px;
+    }
+    .msg { border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; font-size: 15px; }
+    .msg.warn { background: rgba(240,165,48,.14); color: #ffd28a; }
+    .msg.bad { background: rgba(229,83,75,.14); color: #ffb1ab; }
+    .msg.ok { background: rgba(47,179,108,.14); color: #a6f0c6; }
+    .total { display: flex; justify-content: space-between; font-size: 20px; font-weight: 700; }
+    .submit {
+      width: 100%; padding: 16px; border: 0; border-radius: 12px; background: var(--accent);
+      color: white; font-size: 18px; font-weight: 700; cursor: pointer;
+    }
+    .submit:disabled { opacity: .5; cursor: default; }
+    ul.taken { margin: 4px 0 0; padding-left: 20px; color: var(--dim); }
+    .status-big { font-size: 30px; font-weight: 800; margin: 8px 0; }
+    .hidden { display: none !important; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Book a DD ride</h1>
+  <p class="sub" id="driverLine">Rides around campus – $4 per person.</p>
+
+  <!-- Shown while loading / when closed -->
+  <div class="card" id="loading">Loading…</div>
+  <div class="card hidden" id="closed">
+    <div class="status-big">Not taking rides right now</div>
+    <p class="hint">Check back later tonight.</p>
+  </div>
+
+  <!-- Booking form -->
+  <form id="form" class="hidden" novalidate>
+    <div class="card">
+      <label for="name">Your name</label>
+      <input id="name" autocomplete="name" maxlength="60" required>
+      <label for="phone">Phone number <span class="hint">– for a text when you're confirmed</span></label>
+      <input id="phone" type="tel" autocomplete="tel" inputmode="tel" required>
+    </div>
+
+    <div class="card">
+      <label>How many people?</label>
+      <div class="row stepper">
+        <button type="button" id="minus" aria-label="Fewer people">–</button>
+        <output id="people">1</output>
+        <button type="button" id="plus" aria-label="More people">+</button>
+      </div>
+      <div class="msg warn hidden" id="squeeze" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <label for="time">Pickup time <span class="hint" id="hours"></span></label>
+      <input id="time" type="time" step="60" required>
+      <div class="msg bad hidden" id="timeMsg"></div>
+      <div id="takenBox" class="hint hidden">Already booked:<ul class="taken" id="taken"></ul></div>
+    </div>
+
+    <div class="card" id="pickupCard">
+      <label for="pickup-select">Pickup</label>
+    </div>
+    <div class="card" id="dropoffCard">
+      <label for="dropoff-select">Dropoff</label>
+    </div>
+
+    <div class="card">
+      <div class="total"><span>Total</span><span id="total">$4.00</span></div>
+      <p class="hint" style="margin:6px 0 0">Paid on Venmo during the ride.</p>
+    </div>
+
+    <div class="msg bad hidden" id="formMsg"></div>
+    <button class="submit" id="submit" type="submit">Request ride</button>
+  </form>
+
+  <!-- Status page (?b=<id>) -->
+  <div class="hidden" id="statusView">
+    <div class="card">
+      <div class="hint">Your ride request</div>
+      <div class="status-big" id="statusBig">Checking…</div>
+      <div id="statusText"></div>
+    </div>
+    <div class="card hidden" id="statusDetails"></div>
+    <p><a href="./">Book another ride</a></p>
+  </div>
+</main>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
