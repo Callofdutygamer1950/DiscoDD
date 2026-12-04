@@ -23,7 +23,8 @@
     label { display: block; font-weight: 600; margin: 0 0 6px; }
     .hint { color: var(--dim); font-size: 14px; font-weight: 400; }
     input, select, button { font: inherit; }
-    input, select {
+    textarea { resize: vertical; }
+    input, select, textarea {
       width: 100%; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
       background: #0d0f12; color: var(--text); margin-bottom: 12px;
     }
@@ -107,6 +108,12 @@
     </div>
     <div class="card" id="dropoffCard">
       <label for="dropoff-select">Dropoff</label>
+    </div>
+
+    <div class="card">
+      <label for="needs">Anything else Joey should know? <span class="hint">(optional)</span></label>
+      <textarea id="needs" rows="3" maxlength="300"
+        placeholder="e.g. one person needs the front seat, a quick stop on the way, bringing a bag…"></textarea>
     </div>
 
     <div class="card">

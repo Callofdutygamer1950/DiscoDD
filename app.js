@@ -5,7 +5,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 import { firebaseConfig, DRIVER_NAME } from "./config.js";
-import { PLACES, PRICE_CENTS, SQUEEZE_OVER, MAX_PEOPLE, MAP_CENTER } from "./places.js";
+import { PLACES, PRICE_CENTS, SQUEEZE_OVER, MAX_PEOPLE, MAP_CENTER, SERVICE_RADIUS_M, MIN_TRIP_M } from "./places.js";
 import { openTimes, checkTime, fmtTime, money, cleanPhone, BLOCK_MS } from "./logic.js";
 
 const $ = (id) => document.getElementById(id);
@@ -46,7 +46,12 @@ function bookingPage() {
     slotsUnsub = onSnapshot(
       query(collection(db, "slots"), where("startMs", ">=", settings.startMs)),
       (s) => { slots = s.docs.map((d) => d.data()); renderTimes(); },
+      (err) => {
+        console.error("Couldn't load booked times:", err);
+        $("timeGrid").innerHTML = `<p class="none">Couldn't load open times. Refresh the page to try again.</p>`;
+      },
     );
+    renderTimes(); // show times right away; booked ones drop out when they load
     pickup.resize(); dropoff.resize();
   }, () => {
     show($("loading"), false);
@@ -137,7 +142,8 @@ function bookingPage() {
       !phone ? "Enter a 10-digit phone number." :
       timeErr ? timeErr :
       typeof p === "string" ? `Pickup: ${p}` :
-      typeof d === "string" ? `Dropoff: ${d}` : null;
+      typeof d === "string" ? `Dropoff: ${d}` :
+      sameSpot(p, d);
     $("formMsg").textContent = err || "";
     show($("formMsg"), !!err);
     if (err) return;
@@ -152,6 +158,7 @@ function bookingPage() {
       batch.set(doc(db, "bookings", id), {
         name, phone, people, startMs,
         pickup: p, dropoff: d,
+        needs: $("needs").value.trim().slice(0, 300),
         priceCents: people * PRICE_CENTS,
         status: "pending",
         uid: auth.currentUser.uid,
@@ -175,6 +182,18 @@ function bookingPage() {
       $("submit").textContent = "Request ride";
     }
   });
+}
+
+/** Refuses rides that start and end at the same place. Returns a message or null. */
+function sameSpot(p, d) {
+  if (p.label !== "Dropped pin" && p.label === d.label) {
+    return "Pickup and dropoff can't be the same place.";
+  }
+  const usesPin = p.label === "Dropped pin" || d.label === "Dropped pin";
+  if (usesPin && L.latLng(p.lat, p.lng).distanceTo(L.latLng(d.lat, d.lng)) < MIN_TRIP_M) {
+    return "Pickup and dropoff are too close together. Check your pin.";
+  }
+  return null;
 }
 
 /** A dropdown of preset spots plus "Drop a pin", with a unit box when the spot needs one. */
@@ -216,15 +235,29 @@ function placePicker(card, key, offerMyLocation) {
   let marker = null;
   let pin = null; // [lat, lng]
 
+  const inArea = (ll) => L.latLng(ll).distanceTo(L.latLng(MAP_CENTER)) <= SERVICE_RADIUS_M;
+
   function ensureMap() {
     if (map) return;
-    map = L.map(mapDiv).setView(MAP_CENTER, 15);
+    // Keep the map to the 5-mile service area (a little padding so the edge is visible).
+    const area = L.latLng(MAP_CENTER).toBounds(SERVICE_RADIUS_M * 2).pad(0.1);
+    map = L.map(mapDiv, { maxBounds: area, maxBoundsViscosity: 1.0, minZoom: 11 }).setView(MAP_CENTER, 15);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19, attribution: "© OpenStreetMap",
+    }).addTo(map);
+    L.circle(MAP_CENTER, {
+      radius: SERVICE_RADIUS_M, color: "#3d8bfd", weight: 2, fill: false, dashArray: "6 6",
     }).addTo(map);
     map.on("click", (e) => setPin([e.latlng.lat, e.latlng.lng]));
   }
   function setPin(ll) {
+    if (!inArea(ll)) {
+      hint.textContent = "That's outside the area I drive (5 miles around Slippery Rock). Pick a spot inside the circle.";
+      hint.style.color = "var(--bad)";
+      return;
+    }
+    hint.textContent = "Tap the map to move the pin.";
+    hint.style.color = "";
     pin = ll;
     if (marker) marker.setLatLng(ll); else marker = L.marker(ll).addTo(map);
   }
@@ -252,9 +285,9 @@ function placePicker(card, key, offerMyLocation) {
       (pos) => {
         ensureMap();
         const ll = [pos.coords.latitude, pos.coords.longitude];
-        setPin(ll);
-        map.setView(ll, 17);
         locBtn.textContent = "Use my location";
+        setPin(ll);
+        if (inArea(ll)) map.setView(ll, 17);
       },
       () => { locBtn.textContent = "Couldn't get your location – tap the map instead"; },
       { enableHighAccuracy: true, timeout: 10000 },
@@ -271,6 +304,7 @@ function placePicker(card, key, offerMyLocation) {
       if (v === "") return "choose a spot or drop a pin.";
       if (v === "pin") {
         if (!pin) return "tap the map to drop your pin.";
+        if (!inArea(pin)) return "that pin is outside the 5-mile area.";
         return { label: "Dropped pin", detail: extra, lat: pin[0], lng: pin[1] };
       }
       const place = PLACES[Number(v)];

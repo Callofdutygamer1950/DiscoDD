@@ -22,4 +22,6 @@ export const PLACES = [
 export const PRICE_CENTS = 400;   // per person
 export const SQUEEZE_OVER = 6;    // more than this shows the tight-squeeze warning
 export const MAX_PEOPLE = 15;
-export const MAP_CENTER = [41.0625, -80.044];
+export const MAP_CENTER = [41.0625, -80.044];   // Slippery Rock campus
+export const MIN_TRIP_M = 150;                    // pins closer than this to the other end are refused
+export const SERVICE_RADIUS_M = 5 * 1609.34;      // pins must be within 5 miles of MAP_CENTER
